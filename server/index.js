@@ -15,6 +15,9 @@ CREATE TABLE IF NOT EXISTS attendance (id INTEGER PRIMARY KEY AUTOINCREMENT, mem
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS members_name_group ON members(name, group_name);`);
+if (!db.prepare('PRAGMA table_info(attendance)').all().some(column => column.name === 'status')) {
+  db.exec("ALTER TABLE attendance ADD COLUMN status TEXT NOT NULL DEFAULT 'attending'");
+}
 
 function passwordHash(password) {
   const salt = randomBytes(16).toString('hex');
@@ -55,17 +58,20 @@ app.use('/api', checkOrigin);
 
 app.get('/api/overview', (req, res) => {
   const date = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date) ? req.query.date : today();
-  const members = db.prepare(`SELECT m.id, m.name, m.group_name AS groupName, a.checked_at AS checkedAt
+  const members = db.prepare(`SELECT m.id, m.name, m.group_name AS groupName, a.checked_at AS checkedAt, a.status
     FROM members m LEFT JOIN attendance a ON a.member_id = m.id AND a.attendance_date = ?
     ORDER BY m.name COLLATE NOCASE, m.id`).all(date);
   res.json({ today: today(), date, members });
 });
 app.post('/api/attendance', (req, res) => {
   const memberId = Number(req.body.memberId);
+  const status = req.body.status;
   if (!Number.isSafeInteger(memberId) || memberId < 1) return apiError(res, 400, '회원을 선택해 주세요.');
+  if (!['attending', 'absent'].includes(status)) return apiError(res, 400, '참석 또는 불참을 선택해 주세요.');
   if (!db.prepare('SELECT 1 FROM members WHERE id = ?').get(memberId)) return apiError(res, 404, '회원을 찾을 수 없습니다.');
-  const result = db.prepare('INSERT OR IGNORE INTO attendance (member_id, attendance_date) VALUES (?, ?)').run(memberId, today());
-  res.json({ checked: true, alreadyChecked: result.changes === 0, date: today() });
+  db.prepare(`INSERT INTO attendance (member_id, attendance_date, status) VALUES (?, ?, ?)
+    ON CONFLICT(member_id, attendance_date) DO UPDATE SET status = excluded.status, checked_at = CURRENT_TIMESTAMP`).run(memberId, today(), status);
+  res.json({ saved: true, status, date: today() });
 });
 app.get('/api/admin/session', (req, res) => res.json({ authenticated: isAdmin(req) }));
 app.post('/api/admin/login', (req, res) => {

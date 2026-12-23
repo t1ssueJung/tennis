@@ -15,14 +15,18 @@ export async function demoApi(url, options = {}) {
   const [pathname, query] = url.split('?');
   if (pathname === '/api/overview' && method === 'GET') {
     const date = new URLSearchParams(query || '').get('date') || today();
-    return { today: today(), date, members: data.members.map(member => ({ ...member, checkedAt: data.attendance.find(row => row.memberId === member.id && row.date === date)?.checkedAt || null })).sort((a, b) => a.name.localeCompare(b.name, 'ko')) };
+    return { today: today(), date, members: data.members.map(member => { const row = data.attendance.find(row => row.memberId === member.id && row.date === date); return { ...member, status: row ? row.status || 'attending' : null, checkedAt: row?.checkedAt || null }; }).sort((a, b) => a.name.localeCompare(b.name, 'ko')) };
   }
   if (pathname === '/api/attendance' && method === 'POST') {
     const memberId = Number(body.memberId);
+    const status = body.status;
     if (!data.members.some(member => member.id === memberId)) fail('회원을 찾을 수 없습니다.');
-    const exists = data.attendance.some(row => row.memberId === memberId && row.date === today());
-    if (!exists) { data.attendance.push({ memberId, date: today(), checkedAt: new Date().toISOString().slice(0, 19).replace('T', ' ') }); save(data); }
-    return { checked: true, alreadyChecked: exists, date: today() };
+    if (!['attending', 'absent'].includes(status)) fail('참석 또는 불참을 선택해 주세요.');
+    const existing = data.attendance.find(row => row.memberId === memberId && row.date === today());
+    if (existing) { existing.status = status; existing.checkedAt = new Date().toISOString().slice(0, 19).replace('T', ' '); }
+    else data.attendance.push({ memberId, date: today(), status, checkedAt: new Date().toISOString().slice(0, 19).replace('T', ' ') });
+    save(data);
+    return { saved: true, status, date: today() };
   }
   if (pathname === '/api/admin/session') return { authenticated: sessionStorage.getItem(sessionKey) === 'yes' };
   if (pathname === '/api/admin/login' && method === 'POST') {
