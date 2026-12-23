@@ -1,6 +1,7 @@
 const storeKey = 'court-club-pages-demo-v1';
 const sessionKey = 'court-club-pages-admin-session';
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const isClubDay = date => [1, 3, 5].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
 function read() {
   try { return JSON.parse(localStorage.getItem(storeKey)) || { members: [], attendance: [], password: '123456!', nextId: 1 }; }
   catch { return { members: [], attendance: [], password: '123456!', nextId: 1 }; }
@@ -18,6 +19,7 @@ export async function demoApi(url, options = {}) {
     return { today: today(), date, members: data.members.map(member => { const row = data.attendance.find(row => row.memberId === member.id && row.date === date); return { ...member, status: row ? row.status || 'attending' : null, checkedAt: row?.checkedAt || null }; }).sort((a, b) => a.name.localeCompare(b.name, 'ko')) };
   }
   if (pathname === '/api/attendance' && method === 'POST') {
+    if (!isClubDay(today())) fail('참가 응답은 운영일인 월·수·금에만 가능합니다.');
     const memberId = Number(body.memberId);
     const status = body.status;
     if (!data.members.some(member => member.id === memberId)) fail('회원을 찾을 수 없습니다.');

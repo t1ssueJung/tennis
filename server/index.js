@@ -39,6 +39,7 @@ app.disable('x-powered-by');
 app.use(express.json({ limit: '1mb' }));
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const isClubDay = date => [1, 3, 5].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
 const tokenHash = token => createHash('sha256').update(token).digest('hex');
 function getToken(req) { return (req.headers.cookie || '').split(';').map(v => v.trim()).find(v => v.startsWith('court_admin='))?.slice(12); }
 function isAdmin(req) {
@@ -66,6 +67,7 @@ app.get('/api/overview', (req, res) => {
 app.post('/api/attendance', (req, res) => {
   const memberId = Number(req.body.memberId);
   const status = req.body.status;
+  if (!isClubDay(today())) return apiError(res, 400, '참가 응답은 운영일인 월·수·금에만 가능합니다.');
   if (!Number.isSafeInteger(memberId) || memberId < 1) return apiError(res, 400, '회원을 선택해 주세요.');
   if (!['attending', 'absent'].includes(status)) return apiError(res, 400, '참석 또는 불참을 선택해 주세요.');
   if (!db.prepare('SELECT 1 FROM members WHERE id = ?').get(memberId)) return apiError(res, 404, '회원을 찾을 수 없습니다.');
